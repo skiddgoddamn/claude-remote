@@ -1,0 +1,7 @@
+node_modules/
+.env
+*.token
+.cloudflared/
+cloudflared
+cloudflared.exe
+docs/superpowers/

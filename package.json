@@ -1,0 +1,25 @@
+{
+  "name": "claude-remote",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Launcher that puts Claude Code on your phone: starts CloudCLI (Claude Code UI) + an optional Cloudflare Tunnel and prints LAN/remote URLs as QR codes.",
+  "license": "MIT",
+  "author": "skiddgoddamn",
+  "homepage": "https://github.com/skiddgoddamn/claude-remote#readme",
+  "repository": { "type": "git", "url": "https://github.com/skiddgoddamn/claude-remote.git" },
+  "bugs": { "url": "https://github.com/skiddgoddamn/claude-remote/issues" },
+  "keywords": [
+    "claude",
+    "claude-code",
+    "cloudcli",
+    "claudecodeui",
+    "cloudflare-tunnel",
+    "qrcode",
+    "remote",
+    "mobile"
+  ],
+  "engines": { "node": ">=18" },
+  "scripts": { "start": "node --env-file=.env remote.mjs" },
+  "dependencies": { "qrcode": "^1.5.4" }
+}
