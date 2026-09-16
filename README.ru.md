@@ -5,7 +5,7 @@
 **Работайте с [Claude Code](https://docs.anthropic.com/en/docs/claude-code) с телефона — сканируете QR и оказываетесь в своём терминале: хоть с дивана, хоть с другого конца света.**
 
 ![license](https://img.shields.io/badge/license-MIT-blue)
-![node](https://img.shields.io/badge/node-%E2%89%A518-339933?logo=node.js&logoColor=white)
+![node](https://img.shields.io/badge/node-%E2%89%A520.6-339933?logo=node.js&logoColor=white)
 ![platform](https://img.shields.io/badge/Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-lightgrey)
 ![Claude Code](https://img.shields.io/badge/Claude_Code-remote-6E56CF)
 ![PRs welcome](https://img.shields.io/badge/PRs-welcome-34c759)
@@ -43,11 +43,11 @@
 
 ## Требования
 
-1. **Node ≥ 18** и установленный **[Claude Code CLI](https://docs.anthropic.com/en/docs/claude-code)**.
+1. **Node ≥ 20.6** (лаунчер использует `node --env-file`) и установленный **[Claude Code CLI](https://docs.anthropic.com/en/docs/claude-code)**.
 2. **CloudCLI** в одном из двух видов (см. [Запуск CloudCLI](#запуск-cloudcli)):
    - официальный пакет: `npm i -g cloudcli`, **или**
    - локальный собранный чекаут `claudecodeui`.
-3. *(Только для удалёнки)* **аккаунт Cloudflare** с [именованным туннелем](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/) и `cloudflared`.
+3. *(Только для удалёнки)* **аккаунт Cloudflare** и **домен, чьи NS указывают на Cloudflare** — см. [Удалённый доступ](#удалённый-доступ-cloudflare-tunnel).
 
 ## Настройка
 
@@ -84,17 +84,75 @@ npm start
 
 ## Удалённый доступ (Cloudflare Tunnel)
 
-Локальный QR требует той же Wi-Fi. Чтобы достучаться до машины откуда угодно, используйте **именованный** Cloudflare-туннель:
+Локальный QR работает только в той же Wi-Fi. Чтобы заходить откуда угодно — `https://cc.example.com` с мобильного интернета, из другой страны, откуда угодно — поставьте перед сервером **именованный Cloudflare-туннель**. Без проброса портов, без белого IP, без входящих правил фаервола: `cloudflared` сам стучится *наружу* в Cloudflare, и трафик возвращается по этому соединению.
 
-1. В [панели Cloudflare Zero Trust](https://one.dash.cloudflare.com/) создайте туннель и направьте хостнейм (например, `cc.example.com`) на `http://localhost:3001`.
-2. Скопируйте **токен** туннеля и публичный **URL** в `.env`:
-   ```
-   PUBLIC_URL=https://cc.example.com
-   TUNNEL_TOKEN=<токен-вашего-туннеля>
-   ```
-3. Теперь `npm start` дополнительно поднимает `cloudflared` и печатает **Remote** QR.
+**Что нужно:** бесплатный аккаунт Cloudflare и домен, добавленный в Cloudflare (его NS указывают на Cloudflare). Сам поддомен (`cc.`) создастся автоматически на шаге 3.
 
-**Защитите доступ.** Любой, у кого есть URL, попадёт в ваш терминал. Заведите хостнейм за [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/policies/access/) (email-OTP, Google/GitHub SSO и т.п.), чтобы вход требовался ещё до CloudCLI — и не отключайте собственный пароль CloudCLI.
+> Вся настройка делается один раз в браузере. В репозитории **нет никаких токенов** — ваш живёт только в локальном `.env`, который в `.gitignore`.
+
+### 1. Получить `cloudflared`
+
+| ОС | Команда |
+|----|---------|
+| Windows | [скачать `cloudflared-windows-amd64.exe`](https://github.com/cloudflare/cloudflared/releases/latest), переименовать в `cloudflared.exe`, положить рядом с `remote.mjs` — либо `winget install --id Cloudflare.cloudflared` |
+| macOS | `brew install cloudflared` |
+| Linux | [`.deb` / `.rpm` из релизов](https://github.com/cloudflare/cloudflared/releases/latest) либо [инструкция Cloudflare](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/) |
+
+Если бинарь в `PATH` — оставьте `CLOUDFLARED=cloudflared`. Если положили в эту папку — укажите путь в `.env` (например, `CLOUDFLARED=./cloudflared.exe`).
+
+### 2. Создать туннель и забрать токен
+
+1. Откройте [панель Cloudflare Zero Trust](https://one.dash.cloudflare.com/) → **Networking** → **Tunnels** → **Create a tunnel** → **Cloudflared**.
+2. Назовите (`claude-remote`) и сохраните.
+3. Cloudflare покажет команду установки под вашу ОС. **Запускать её не нужно** — `cloudflared` поднимет сам лаунчер. Просто скопируйте из неё длинную строку `eyJ…` — это и есть **токен туннеля**.
+
+Пока по токену никто не подключился, туннель висит как `Inactive`/`Down` — так и должно быть до шага 5.
+
+### 3. Направить хостнейм на локальный порт
+
+Во вкладке туннеля **Routes** → **Add route** → **Published application**:
+
+| Поле | Значение |
+|------|----------|
+| Subdomain | `cc` |
+| Domain | `example.com` (выберите свой из списка) |
+| Type | `HTTP` |
+| URL | `localhost:3001` |
+
+Сохраните. DNS-запись `cc.example.com` Cloudflare создаст сам — руками добавлять не надо.
+
+### 4. Прописать в `.env`
+
+```ini
+PUBLIC_URL=https://cc.example.com
+TUNNEL_TOKEN=eyJhIjoi…            # токен из шага 2 — никогда не коммитить
+CLOUDFLARED=./cloudflared.exe     # или просто `cloudflared`, если он в PATH
+```
+
+### 5. Запустить
+
+```bash
+npm start
+```
+
+Теперь печатается два QR: **Local** (та же Wi-Fi) и **Remote** (откуда угодно). Туннель в панели за пару секунд станет **Healthy**.
+
+### 6. Закрыть дверь 🔒
+
+**Любой, кто знает URL, попадёт в ваш терминал.** Прежде чем что-то сканировать, заведите хостнейм за [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/), чтобы логин требовался *до* того, как запрос дойдёт до CloudCLI:
+
+Zero Trust → **Access controls** → **Applications** → **Create new application** → **Self-hosted and private** → **Add public hostname** (`cc.example.com`) → в блоке **Access policies** добавьте правило *Allow* — например, **Emails** → ваш адрес, метод входа **One-time PIN**. Access работает по принципу deny-by-default, так что всем остальным достанется только страница логина, которую они не пройдут.
+
+Пароль самого CloudCLI при этом не отключайте. Две двери — обе на замке.
+
+### Если не работает
+
+| Симптом | Причина |
+|---------|---------|
+| Удалённый URL → ошибка Cloudflare **502** | CloudCLI не слушает порт. Сначала проверьте локальный URL. |
+| Удалённый URL → ошибка **1033** | `cloudflared` не подключён: токен неверный или перевыпущен, либо процесс умер. |
+| Туннель остаётся **Inactive** | Токен не тот — перекопируйте его на экране **Configure** у туннеля. |
+| Хостнейм не резолвится | Маршрут добавлен на домен, чьи NS не смотрят на Cloudflare. |
 
 ## Автозапуск на Windows
 

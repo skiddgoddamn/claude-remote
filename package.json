@@ -19,7 +19,7 @@
     "remote",
     "mobile"
   ],
-  "engines": { "node": ">=18" },
+  "engines": { "node": ">=20.6" },
   "scripts": { "start": "node --env-file=.env remote.mjs" },
   "dependencies": { "qrcode": "^1.5.4" }
 }

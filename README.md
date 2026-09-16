@@ -5,7 +5,7 @@
 **Use [Claude Code](https://docs.anthropic.com/en/docs/claude-code) from your phone — scan a QR code and you're in your terminal, whether you're on the couch or across the world.**
 
 ![license](https://img.shields.io/badge/license-MIT-blue)
-![node](https://img.shields.io/badge/node-%E2%89%A518-339933?logo=node.js&logoColor=white)
+![node](https://img.shields.io/badge/node-%E2%89%A520.6-339933?logo=node.js&logoColor=white)
 ![platform](https://img.shields.io/badge/Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-lightgrey)
 ![Claude Code](https://img.shields.io/badge/Claude_Code-remote-6E56CF)
 ![PRs welcome](https://img.shields.io/badge/PRs-welcome-34c759)
@@ -43,11 +43,11 @@
 
 ## Requirements
 
-1. **Node ≥ 18** and the **[Claude Code CLI](https://docs.anthropic.com/en/docs/claude-code)** installed.
+1. **Node ≥ 20.6** (the launcher uses `node --env-file`) and the **[Claude Code CLI](https://docs.anthropic.com/en/docs/claude-code)** installed.
 2. **CloudCLI**, in one of two forms (see [Running CloudCLI](#running-cloudcli)):
    - the official package: `npm i -g cloudcli`, **or**
    - a local `claudecodeui` checkout you've built.
-3. *(Remote access only)* a **Cloudflare account** with a [named tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/) and `cloudflared`.
+3. *(Remote access only)* a **Cloudflare account** and a **domain whose nameservers point at Cloudflare** — see [Remote access](#remote-access-cloudflare-tunnel).
 
 ## Setup
 
@@ -84,17 +84,75 @@ Mode B runs the checkout's `dist-server/server/index.js` directly, so any custom
 
 ## Remote access (Cloudflare Tunnel)
 
-Local QR needs the same Wi-Fi. To reach your machine from anywhere, use a Cloudflare **named tunnel**:
+The Local QR only works on the same Wi-Fi. To reach your machine from anywhere — `https://cc.example.com` on mobile data, in another country, whatever — put a Cloudflare **named tunnel** in front of it. No port forwarding, no public IP, no inbound firewall rule: `cloudflared` dials *out* to Cloudflare and traffic comes back through that connection.
 
-1. In the [Cloudflare Zero Trust dashboard](https://one.dash.cloudflare.com/), create a tunnel and route a hostname (e.g. `cc.example.com`) to `http://localhost:3001`.
-2. Copy the tunnel **token** and the public **URL** into `.env`:
-   ```
-   PUBLIC_URL=https://cc.example.com
-   TUNNEL_TOKEN=<your-tunnel-token>
-   ```
-3. `npm start` now also starts `cloudflared` and prints the **Remote** QR.
+**You need:** a free Cloudflare account, and a domain added to Cloudflare (its nameservers pointing at Cloudflare). The subdomain itself (`cc.`) is created for you in step 3.
 
-**Protect it.** Anyone with the URL can reach your terminal. Put the hostname behind [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/policies/access/) (email OTP, Google/GitHub SSO, etc.) so a login is required before CloudCLI is even reached — and keep CloudCLI's own password on.
+> The whole setup is done once, in the browser. This repo ships **no tokens** — yours lives only in your local `.env`, which is git-ignored.
+
+### 1. Get `cloudflared`
+
+| OS | Command |
+|----|---------|
+| Windows | [download `cloudflared-windows-amd64.exe`](https://github.com/cloudflare/cloudflared/releases/latest), rename it `cloudflared.exe`, drop it next to `remote.mjs` — or `winget install --id Cloudflare.cloudflared` |
+| macOS | `brew install cloudflared` |
+| Linux | [`.deb` / `.rpm` from releases](https://github.com/cloudflare/cloudflared/releases/latest), or see [Cloudflare's install docs](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/) |
+
+If it's on your `PATH`, leave `CLOUDFLARED=cloudflared`. If you dropped the binary in this folder, point `.env` at it (e.g. `CLOUDFLARED=./cloudflared.exe`).
+
+### 2. Create the tunnel and copy the token
+
+1. Open the [Cloudflare Zero Trust dashboard](https://one.dash.cloudflare.com/) → **Networking** → **Tunnels** → **Create a tunnel** → **Cloudflared**.
+2. Name it (`claude-remote`) and save.
+3. Cloudflare shows an install command for your OS. **You don't need to run it** — the launcher starts `cloudflared` for you. Just copy the long `eyJ…` string out of that command: that is your **tunnel token**.
+
+The tunnel shows as `Inactive`/`Down` until something connects with that token — that's expected until step 5.
+
+### 3. Route your hostname to the local port
+
+In the tunnel's **Routes** tab → **Add route** → **Published application**:
+
+| Field | Value |
+|-------|-------|
+| Subdomain | `cc` |
+| Domain | `example.com` (pick yours from the dropdown) |
+| Type | `HTTP` |
+| URL | `localhost:3001` |
+
+Save. Cloudflare creates the `cc.example.com` DNS record itself — don't add one by hand.
+
+### 4. Put it in `.env`
+
+```ini
+PUBLIC_URL=https://cc.example.com
+TUNNEL_TOKEN=eyJhIjoi…            # the token from step 2 — never commit this
+CLOUDFLARED=./cloudflared.exe     # or just `cloudflared` if it's on PATH
+```
+
+### 5. Start
+
+```bash
+npm start
+```
+
+You now get two QR codes: **Local** (same Wi-Fi) and **Remote** (anywhere). The tunnel should flip to **Healthy** in the dashboard within a few seconds.
+
+### 6. Lock the door 🔒
+
+**Anyone who knows the URL can reach your terminal.** Before you scan anything, put the hostname behind [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/) so a login is required *before* CloudCLI is even reached:
+
+Zero Trust → **Access controls** → **Applications** → **Create new application** → **Self-hosted and private** → **Add public hostname** (`cc.example.com`) → under **Access policies** add an *Allow* policy — e.g. **Emails** → your own address, with **One-time PIN** as the login method. Access is deny-by-default, so everyone else just gets a login page they can't pass.
+
+Keep CloudCLI's own password on as well. Two doors, both locked.
+
+### Troubleshooting
+
+| Symptom | Cause |
+|---------|-------|
+| Remote URL → Cloudflare **error 502** | CloudCLI isn't listening on the port. Check the Local URL first. |
+| Remote URL → **error 1033** | `cloudflared` isn't connected — wrong/rotated token, or the process died. |
+| Tunnel stays **Inactive** | Token mismatch: re-copy it from the tunnel's **Configure** screen. |
+| Hostname doesn't resolve | The route was added under a domain that isn't on Cloudflare's nameservers. |
 
 ## Windows autostart
 
